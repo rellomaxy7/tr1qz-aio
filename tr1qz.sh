@@ -4,7 +4,7 @@
 #   Run:      sudo bash tr1qz.sh
 #   Install:  sudo bash tr1qz.sh --install     (then just type: tr1qz)
 # ============================================================================
-TR_VERSION="3.2.2"
+TR_VERSION="3.5.0"
 SELF_URL=https://github.com/rellomaxy7/tr1qz-aio/raw/main/tr1qz.sh
 set -o pipefail
 umask 022
@@ -191,22 +191,35 @@ center() {   # center width text color
 }
 item() { printf '  %s[%s%2s%s]%s %s%s%s\n' "$C2" "$C4" "$1" "$C2" "$N" "$TX" "$2" "$N"; }
 
-# menu "Title" "Label::command" ...
+# menu "Title" "#Section" "Label::command" ...
 menu() {
   local title=$1; shift
-  local e=("$@") c i
+  local e=("$@") c i x n col two cmds
   while :; do
     header "$title"
-    for i in "${!e[@]}"; do item $((i+1)) "${e[i]%%::*}"; done
-    item 0 "Back / Exit"
-    echo
+    cmds=(); n=0; col=0; two=0
+    [ "$(cols)" -ge 76 ] && [ ${#e[@]} -gt 14 ] && two=1
+    for x in "${e[@]}"; do
+      if [[ $x == \#* ]]; then
+        [ $col = 1 ] && echo; col=0
+        printf '\n  %s── %s %s%s\n' "$C3" "${x#\#}" "$(rep '─' $((52-${#x})))" "$N"
+        continue
+      fi
+      n=$((n+1)); cmds+=("${x##*::}")
+      if [ $two = 1 ]; then
+        printf '  %s[%s%2d%s]%s %s%-30s%s' "$C2" "$C4" "$n" "$C2" "$N" "$TX" "${x%%::*}" "$N"
+        col=$((1-col)); [ $col = 0 ] && echo
+      else item "$n" "${x%%::*}"; fi
+    done
+    [ $col = 1 ] && echo
+    echo; item 0 "Back / Exit"; echo
     printf '  %s❯%s Select: ' "$C4" "$N"
     read -r c || return 0
     if [ "$c" = 0 ] || [ "$c" = q ]; then return 0; fi
-    if [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#e[@]})); then
+    if [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#cmds[@]})); then
       echo
       # shellcheck disable=SC2086
-      ${e[10#$c-1]##*::} || pause   # keep the error on screen before redraw
+      ${cmds[10#$c-1]} || pause   # keep the error on screen before redraw
     else
       warn "Invalid option"; sleep 0.6
     fi
@@ -705,10 +718,13 @@ t_sshx() {
   note "Press Ctrl+C to stop"; run sshx; pause
 }
 m_tools() {
-  menu "Server Toolbox" "Docker Install::t_docker" "Docker Manager::t_docker_mgr" "Service Manager::t_services" \
-    "System Monitor::t_monitor" "System Update::t_update" "Safe Cleanup::t_clean" "Swap Manager::t_swap" \
-    "BBR Network Boost::t_bbr" "Speedtest::t_speed" "DNS Checker::t_dns" "SSL Certificate::t_certbot" \
-    "Node.js LTS::t_node" "Tailscale::t_tailscale" "Cloudflare Tunnel::t_cloudflared" "SSHX Web Terminal::t_sshx"
+  menu "Server Management" \
+    "#Docker and Services" "Docker Install::t_docker" "Docker Manager::t_docker_mgr" "Service Manager::t_services" \
+    "#Maintenance" "System Update::t_update" "Safe Cleanup::t_clean" "Fix Broken APT::x_fix" "Cron Jobs::x_cron" \
+    "#Performance" "System Monitor::t_monitor" "Swap Manager::t_swap" "BBR Network Boost::t_bbr" "Speedtest::t_speed" "Disk Benchmark::x_disk" \
+    "#Information" "System Info::x_info" "Open Ports::x_ports" "Find Large Folders::x_big" "IP Address::x_ip" "DNS Checker::t_dns" \
+    "#Settings and Users" "Timezone::x_zone" "Hostname::x_host" "Add Sudo User::x_user" "Add SSH Key::x_key" "SSL Certificate::t_certbot" \
+    "Node.js LTS::t_node" "Password Generator::x_pass" "Saved Login Details::x_cred"
 }
 
 # --------------------------------- backup -----------------------------------
@@ -1168,6 +1184,7 @@ tk_firewall() {
 tk_uninstall() {
   local id=$1 r u d v p a c
   need_root || return 1
+  [ "$id" = pterodactyl ] && { ptero_remove; return; }
   if r=$(lv_meta "$id"); then
     IFS='|' read -r u d v p a <<<"$r"
     warn "$d, the nginx site and worker will be removed. The database stays."
@@ -1733,9 +1750,24 @@ app_install() {
   esac
 }
 app_one() { app_install "$1"; pause; }
+APP_GROUPS=(
+"Files and Cloud|filebrowser nextcloud syncthing pairdrop"
+"Media and Reading|jellyfin navidrome audiobooks kavita freshrss"
+"Productivity|memos linkding actual trilium excalidraw mealie wallos kanboard stirlingpdf"
+"Developer Tools|codeserver ittools nodered"
+"Monitoring and Dashboards|beszel grafana dozzle changedetect openspeedtest heimdall dashy yacht"
+"Databases|mariadb postgres redis mongo adminer phpmyadmin cloudbeaver"
+"Security and Games|vaultwarden minecraft"
+)
+app_group() {   # app_group <title> <ids>
+  local e=() i r id name
+  for i in $2; do for r in "${APPS[@]}"; do IFS='|' read -r id name _ <<<"$r"; [ "$id" = "$i" ] && e+=("$name::app_one $id"); done; done
+  menu "$1" "${e[@]}"
+}
+app_group_n() { app_group "${APP_GROUPS[$1]%%|*}" "${APP_GROUPS[$1]#*|}"; }
 m_apps() {
-  local e=() r id name
-  for r in "${APPS[@]}"; do IFS='|' read -r id name _ <<<"$r"; e+=("$name::app_one $id"); done
+  local e=() i
+  for i in "${!APP_GROUPS[@]}"; do e+=("${APP_GROUPS[i]%%|*}::app_group_n $i"); done
   menu "One-Click Apps (${#APPS[@]})" "${e[@]}"
 }
 
@@ -1839,10 +1871,26 @@ tool_all() {
 }
 tool_one() { tool_install "$1"; pause; }
 tool_every() { tool_all; pause; }
+TOOL_GROUPS=(
+"Monitoring|htop btop iotop sysstat glances duf ncdu stress-ng fastfetch neofetch"
+"Network|net-tools dnsutils mtr-tiny traceroute nmap iperf3 iftop nethogs vnstat tcpdump whois socat mosh speedtest-cli httpie curl wget aria2"
+"Security|fail2ban ufw lynis rkhunter clamav wireguard-tools openvpn certbot"
+"Terminal and Editors|tmux screen neovim nano micro mc ranger tree fzf ripgrep bat fd-find eza zoxide tmate ttyd"
+"Development|git tig jq python3-pip python3-venv golang-go default-jdk-headless openjdk-21-jre-headless ruby build-essential cmake shellcheck sqlite3 strace lsof"
+"Files and Backup|zip unzip p7zip-full rsync rclone restic borgbackup"
+"Web and Media|nginx apache2 ffmpeg imagemagick yt-dlp"
+)
+tool_group() {
+  local e=() i t
+  for i in ${TOOL_GROUPS[$1]#*|}; do
+    for t in "${TOOLS[@]}"; do [ "${t%:*}" = "$i" ] && e+=("$i::tool_one $i"); done
+  done
+  menu "${TOOL_GROUPS[$1]%%|*}" "${e[@]}"
+}
 m_store() {
-  local e=("Install everything::tool_every") t
-  for t in "${TOOLS[@]}"; do e+=("${t%:*}::tool_one ${t%:*}"); done
-  menu "Tool Store (${#TOOLS[@]})" "${e[@]}"
+  local e=() i
+  for i in "${!TOOL_GROUPS[@]}"; do e+=("${TOOL_GROUPS[i]%%|*}::tool_group $i"); done
+  menu "Tool Store (${#TOOLS[@]})" "${e[@]}" "Install everything::tool_every"
 }
 
 # --------------------------------- self test --------------------------------
@@ -1916,6 +1964,179 @@ self_test() {   # self_test all|apps|ptero
   ! grep -q '^FAIL' "$REPORT"
 }
 
+# ------------------------------ uninstall manager ---------------------------
+app_installed() { have docker && docker inspect "tr1qz-$1" >/dev/null 2>&1; }
+app_remove() {
+  local id=$1 vol
+  need_root || return 1
+  app_installed "$id" || { err "App is not installed: $id"; return 1; }
+  yes_no "Remove app $id?" || { warn "Cancelled"; return 0; }
+  vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "tr1qz-$id" 2>/dev/null)
+  run docker rm -f "tr1qz-$id" || return 1
+  if [ -n "${vol// /}" ]; then
+    if yes_no "Also delete its data forever?"; then run docker volume rm $vol; rm -f "$CRED_DIR/$id.txt"
+    else note "Data kept in volume: $vol"; fi
+  else rm -f "$CRED_DIR/$id.txt"; fi
+  good "$id removed"
+}
+tool_remove() {
+  local t p='' gone
+  for t in "${TOOLS[@]}"; do [ "${t%:*}" = "$1" ] && p=$t; done
+  [ -n "$p" ] || { err "Tool not found: $1"; return 1; }
+  case $1 in curl|wget|git|unzip|zip|nano|lsof|python3-venv|python3-pip) err "$1 is needed by the system or TR1QZ, not removing"; return 1 ;; esac
+  case $1 in nginx|certbot) [ -e "$PT_DIR/artisan" ] && { err "$1 is used by Pterodactyl, remove the panel first"; return 1; } ;; esac
+  need_root && have apt-get || return 1
+  gone=$(apt-get -s remove "$1" 2>/dev/null | awk '$1=="Remv"{print $2}' | paste -sd' ' -)
+  [ -n "$gone" ] || { warn "$1 is not installed"; return 0; }
+  say "These packages will be removed: $gone"
+  yes_no "Continue?" || { warn "Cancelled"; return 0; }
+  run env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$1" && good "$1 removed"
+}
+ptero_remove() {
+  need_root || return 1
+  [ -e "$PT_DIR/artisan" ] || [ -e /usr/local/bin/wings ] || { err "Pterodactyl is not installed"; return 1; }
+  warn "This removes the panel, its database and Wings. A backup is saved first."
+  confirm_word pterodactyl || { warn "Cancelled"; return 0; }
+  [ "$DRY_RUN" = 1 ] && return 0
+  local d; d="$BK_DIR/removed/pterodactyl-$(date +%Y%m%d-%H%M%S)"
+  ( umask 077; mkdir -p "$d" ) || return 1
+  if [ -e "$PT_DIR/artisan" ]; then
+    ( umask 077; mariadb-dump --single-transaction panel >"$d/panel.sql" ) || { err "Database backup failed, nothing removed"; return 1; }
+  fi
+  if has_systemd; then run systemctl disable --now wings pteroq 2>/dev/null; fi
+  if [ -d "$PT_DIR" ]; then run mv "$PT_DIR" "$d/panel" || return 1; fi
+  [ -d /etc/pterodactyl ] && run mv /etc/pterodactyl "$d/wings-config"
+  run rm -f /etc/systemd/system/wings.service /etc/systemd/system/pteroq.service /usr/local/bin/wings \
+    /etc/cron.d/pterodactyl /etc/nginx/sites-enabled/pterodactyl.conf /etc/nginx/sites-available/pterodactyl.conf \
+    "$CRED_DIR/pterodactyl.txt" "$PT_STATE/started" "$PT_STATE/dbpass"
+  have mariadb && mariadb -e "DROP DATABASE IF EXISTS panel; DROP USER IF EXISTS 'pterodactyl'@'127.0.0.1';"
+  if has_systemd; then run systemctl daemon-reload; run systemctl reload nginx; elif have nginx; then run service nginx reload; fi
+  good "Pterodactyl removed. Backup: $d"
+  note "Game server files stay in /var/lib/pterodactyl. PHP, Nginx, MariaDB and Docker stay installed."
+}
+panel_installed() {
+  local r u d v p a s
+  if r=$(lv_meta "$1"); then IFS='|' read -r u d v p a <<<"$r"; [ -e "$d/artisan" ]; return; fi
+  s=$(svc_of "$1")
+  case $s in
+    d:*) have docker && docker inspect "${s#d:}" >/dev/null 2>&1 ;;
+    s:*) has_systemd && systemctl cat "${s#s:}" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+rm_one() { case $1 in ptero) ptero_remove ;; app) app_remove "$2" ;; panel) tk_uninstall "$2" ;; tool) tool_remove "$2" ;; bin) run rm -f "/usr/local/bin/$2" && good "$2 removed" ;; self) yes_no "Remove the tr1qz command?" && self_uninstall ;; esac; pause; }
+m_uninstall() {
+  local e r id name t c
+  while :; do
+    e=()
+    { [ -e "$PT_DIR/artisan" ] || [ -e /usr/local/bin/wings ]; } && e+=("Pterodactyl + Wings::ptero")
+    for r in "${APPS[@]}"; do IFS='|' read -r id name _ <<<"$r"; app_installed "$id" && e+=("App: $name::app $id"); done
+    for r in "${PANELS[@]}"; do IFS='|' read -r id name _ <<<"$r"; [ "$id" != pterodactyl ] && panel_installed "$id" && e+=("Panel: $name::panel $id"); done
+    for t in sshx upterm cloudflared; do [ -x "/usr/local/bin/$t" ] && e+=("Binary: $t::bin $t"); done
+    for t in "${TOOLS[@]}"; do have "${t#*:}" && e+=("Tool: ${t%:*}::tool ${t%:*}"); done
+    e+=("The tr1qz command::self")
+    header "Uninstall Manager (${#e[@]})"
+    for c in "${!e[@]}"; do item $((c+1)) "${e[c]%%::*}"; done
+    item 0 "Back"; echo
+    ask "Select:" c
+    { [ -z "$c" ] || [ "$c" = 0 ]; } && return 0
+    [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#e[@]})) && rm_one ${e[10#$c-1]##*::}
+  done
+}
+
+# ----------------------------- package explorer -----------------------------
+# Search the whole OS package library, then install or remove.
+pkg_explore() {
+  have apt-cache || { err "Needs Debian/Ubuntu"; return 1; }
+  local q found=() i c p
+  while :; do
+    header "Package Explorer"
+    ask "Search (empty to go back):" q
+    [ -n "$q" ] || return 0
+    mapfile -t found < <(apt-cache search --names-only -- "$q" 2>/dev/null | sort | head -40)
+    [ ${#found[@]} -gt 0 ] || { warn "Nothing found (run System Update first on a new server)"; pause; continue; }
+    for i in "${!found[@]}"; do item $((i+1)) "${found[i]:0:70}"; done
+    ask "Number (empty to search again):" c
+    [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#found[@]})) || continue
+    p=${found[10#$c-1]%% *}
+    ask "$p: [i] install  [r] remove:" c
+    need_root || { pause; continue; }
+    case $c in
+      i) apt_in "$p" ;;
+      r) say "Will be removed: $(apt-get -s remove "$p" 2>/dev/null | awk '$1=="Remv"{print $2}' | paste -sd' ' -)"
+         yes_no "Continue?" && run apt-get remove -y "$p" ;;
+    esac
+    pause
+  done
+}
+
+# --------------------------- game servers (LinuxGSM) ------------------------
+LGSM_RAW=https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/master
+lgsm_list() {   # lines: shortname,servername,gamename
+  local f=/tmp/tr1qz-games.$(id -u).csv
+  [ -s "$f" ] || curl -fsSL --proto '=https' "$LGSM_RAW/lgsm/data/serverlist.csv" -o "$f" || return 1
+  tail -n +2 "$f" | cut -d, -f1-3
+}
+game_user() { echo "gs-$1"; }
+game_install() {   # game_install <shortname>
+  local id=$1 row srv name u home ver deps
+  [[ $id =~ ^[a-z0-9]+$ ]] || { err "Invalid game id"; return 1; }
+  row=$(lgsm_list | awk -F, -v g="$id" '$1==g'); [ -n "$row" ] || { err "Game not found: $id"; return 1; }
+  IFS=, read -r _ srv name <<<"$row"; u=$(game_user "$id"); home=/home/$u
+  say "${B}$name${N}  (Linux user: $u)"
+  if [ "$DRY_RUN" = 1 ]; then note "(dry-run) dependencies, user $u, LinuxGSM auto-install"; return 0; fi
+  need_root && have apt-get || return 1
+  ver=$(. /etc/os-release; echo "$ID-$VERSION_ID")
+  deps=$(curl -fsSL "$LGSM_RAW/lgsm/data/$ver.csv") || { err "LinuxGSM does not support $ver"; return 1; }
+  deps=$(awk -F, -v g="$id" '$1=="all"||$1=="steamcmd"||$1==g{for(i=2;i<=NF;i++)print $i}' <<<"$deps" | tr -d '\r')
+  warn "Downloads can be several GB. Auto-install also accepts the game EULA and the Steam license."
+  yes_no "Install $name?" || return 0
+  run dpkg --add-architecture i386
+  if grep -q '^ID=ubuntu' /etc/os-release; then apt_in software-properties-common && run add-apt-repository -y multiverse; fi
+  echo 'steamcmd steam/question select I AGREE' | debconf-set-selections 2>/dev/null
+  echo 'steamcmd steam/license note ' | debconf-set-selections 2>/dev/null
+  run apt-get update -qq
+  # shellcheck disable=SC2086
+  apt_in $deps || { err "Dependencies failed"; return 1; }
+  id "$u" >/dev/null 2>&1 || run useradd -m -s /bin/bash "$u" || return 1
+  run curl -fsSL --proto '=https' "$LGSM_RAW/linuxgsm.sh" -o "$home/linuxgsm.sh" || return 1
+  run chown "$u:$u" "$home/linuxgsm.sh"; run chmod 755 "$home/linuxgsm.sh"
+  [ -x "$home/$srv" ] || run su - "$u" -c "./linuxgsm.sh $srv" || return 1
+  run su - "$u" -c "./$srv auto-install" || { err "Game install failed, see the messages above"; return 1; }
+  run su - "$u" -c "./$srv start" && good "$name started"
+  note "Manage: Game Servers > Manage installed"
+}
+game_search() {
+  local q found=() i c
+  ask "Game name (empty lists all):" q
+  mapfile -t found < <(lgsm_list | grep -i -F -- "$q")
+  [ ${#found[@]} -gt 0 ] || { err "Nothing found (or the list could not be downloaded)"; pause; return; }
+  for i in "${!found[@]}"; do item $((i+1)) "${found[i]##*,}"; done
+  ask "Number to install (empty to go back):" c
+  [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#found[@]})) || return 0
+  game_install "${found[10#$c-1]%%,*}"; pause
+}
+game_manage() {
+  need_root || { pause; return; }
+  local h users=() i c u id srv a
+  for h in /home/gs-*; do [ -d "$h" ] && users+=("${h##*/}"); done
+  [ ${#users[@]} -gt 0 ] || { warn "No game servers installed"; pause; return; }
+  for i in "${!users[@]}"; do item $((i+1)) "${users[i]#gs-}"; done
+  ask "Server:" c; [[ $c =~ ^[0-9]{1,3}$ ]] && ((10#$c>=1 && 10#$c<=${#users[@]})) || return 0
+  u=${users[10#$c-1]}; id=${u#gs-}; srv=$(lgsm_list | awk -F, -v g="$id" '$1==g{print $2}')
+  ask "[1] start [2] stop [3] restart [4] details [5] update [6] DELETE:" a
+  case $a in
+    1) run su - "$u" -c "./$srv start" ;;
+    2) run su - "$u" -c "./$srv stop" ;;
+    3) run su - "$u" -c "./$srv restart" ;;
+    4) run su - "$u" -c "./$srv details" ;;
+    5) run su - "$u" -c "./$srv update" ;;
+    6) confirm_word "$id" && { su - "$u" -c "./$srv stop" >/dev/null 2>&1; pkill -u "$u"; sleep 2; run userdel -r "$u" && good "Deleted"; } ;;
+  esac
+  pause
+}
+m_games() { menu "Game Servers (LinuxGSM, free)" "Search and install::game_search" "Manage installed::game_manage"; }
+
 # ------------------------------ self manage ---------------------------------
 self_install() {
   need_root || return 1
@@ -1947,6 +2168,8 @@ TR1QZ GUI - AIO v$TR_VERSION
   tr1qz pterodactyl      Panel + Wings automatic
   tr1qz app <id>         one-click app
   tr1qz tool <name|all>  tool install
+  tr1qz game [id]        free game servers
+  tr1qz remove           uninstall manager
   tr1qz test [apps|ptero] test on the VPS and report
   tr1qz backup           encrypted backup
   tr1qz health <id>      panel health check
@@ -1959,9 +2182,11 @@ TR1QZ GUI - AIO v$TR_VERSION
 EOF
 }
 m_main() {
-  menu "Main Menu" "Pterodactyl (Auto Install)::pt_one" "Hosting Panels::m_hosting" "One-Click Apps::m_apps" "Tool Store::m_store" \
-    "Remote Access / SSH::m_access" "Server Toolbox::m_tools" "System Extras::m_extra" "Security Center::m_security" \
-    "Backup Vault::m_backup" "Discord Bot::m_bot" "Live Dashboard::live_dashboard" "Install 'tr1qz' command::install_here"
+  menu "Main Menu" \
+    "#Install" "Pterodactyl (Auto Install)::pt_one" "Hosting Panels::m_hosting" "One-Click Apps::m_apps" "Tool Store::m_store" "Game Servers (140+)::m_games" "Package Explorer (all apt)::pkg_explore" \
+    "#Manage" "Server Management::m_tools" "Remote Access / SSH::m_access" "Live Dashboard::live_dashboard" "Discord Bot::m_bot" \
+    "#Protect" "Security Center::m_security" "Backup Vault::m_backup" \
+    "#TR1QZ" "Uninstall Manager::m_uninstall" "Install the tr1qz command::install_here"
 }
 install_here() { self_install; pause; }
 
@@ -1986,6 +2211,8 @@ main() {
     backup) bk_create ;;
     bot) bot_setup ;;
     pterodactyl) i_pterodactyl ;;
+    game) if [ -n "${2:-}" ]; then game_install "$2"; else lgsm_list | awk -F, '{printf "  %-10s %s\n",$1,$3}'; fi ;;
+    remove) case ${2:-} in '') m_uninstall ;; pterodactyl) ptero_remove ;; app) app_remove "${3:-}" ;; tool) tool_remove "${3:-}" ;; *) err "Usage: tr1qz remove [pterodactyl | app <id> | tool <name>]"; return 1 ;; esac ;;
     test) self_test "${2:-all}" ;;
     tool) case ${2:-} in '') local x; for x in "${TOOLS[@]}"; do echo "  ${x%:*}"; done ;; all) tool_all ;; *) tool_install "$2" ;; esac ;;
     app) [ -n "${2:-}" ] || { local x; for x in "${APPS[@]}"; do echo "  ${x%%|*}"; done; return 1; }; app_install "$2" ;;
