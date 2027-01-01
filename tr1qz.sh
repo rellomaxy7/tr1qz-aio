@@ -4,7 +4,7 @@
 #   Run:      sudo bash tr1qz.sh
 #   Install:  sudo bash tr1qz.sh --install     (then just type: tr1qz)
 # ============================================================================
-TR_VERSION="3.5.0"
+TR_VERSION="3.5.1"
 SELF_URL=https://github.com/rellomaxy7/tr1qz-aio/raw/main/tr1qz.sh
 set -o pipefail
 umask 022
@@ -422,13 +422,16 @@ panel_list() {
 }
 search_panels() { local q; ask "Panel name:" q; [ -n "$q" ] && panel_list "Search: $q" search "$q"; }
 m_hosting() {
-  menu "Hosting & Apps (${#PANELS[@]})" \
-    "Search::search_panels" \
-    "Game Server Panels::panel_list Game game" \
+  menu "Web and App Panels" \
+    "Search all panels::search_panels" \
     "Web Hosting Panels::panel_list Web web" \
-    "App & Container Platforms::panel_list Apps app" \
-    "VPS & Billing::panel_list Billing vps" \
-    "All Panels::panel_list All all"
+    "App and Container Platforms::panel_list Apps app" \
+    "VPS and Billing::panel_list Billing vps"
+}
+m_gamehub() {
+  menu "Game Hosting" \
+    "#Game Panels" "Pterodactyl (Auto Install)::pt_one" "All Game Panels::panel_list Game game" \
+    "#Game Servers without a panel" "Search and install (140+)::game_search" "Manage installed::game_manage"
 }
 
 # ------------------------------- dashboard ----------------------------------
@@ -2183,7 +2186,7 @@ EOF
 }
 m_main() {
   menu "Main Menu" \
-    "#Install" "Pterodactyl (Auto Install)::pt_one" "Hosting Panels::m_hosting" "One-Click Apps::m_apps" "Tool Store::m_store" "Game Servers (140+)::m_games" "Package Explorer (all apt)::pkg_explore" \
+    "#Install" "Game Hosting::m_gamehub" "Web and App Panels::m_hosting" "One-Click Apps::m_apps" "Tool Store::m_store" "Package Explorer (all apt)::pkg_explore" \
     "#Manage" "Server Management::m_tools" "Remote Access / SSH::m_access" "Live Dashboard::live_dashboard" "Discord Bot::m_bot" \
     "#Protect" "Security Center::m_security" "Backup Vault::m_backup" \
     "#TR1QZ" "Uninstall Manager::m_uninstall" "Install the tr1qz command::install_here"
